@@ -14,11 +14,11 @@ knitr::opts_chunk$set(
 )
 ```
 
-# PredictionMatching
+# domainleveler
 <!-- badges: start -->
 <!-- badges: end -->
 
-**PredictionMatching** reweights cross-validation errors using raking so that
+**domainleveler** reweights cross-validation errors using raking so that
 evaluation better reflects the predictor conditions in a prediction domain.
 This is done based on the cross-validation predictions supplied by the user.
 
@@ -26,11 +26,11 @@ This is done based on the cross-validation predictions supplied by the user.
 
 ## Installation
 
-You can install the development version of PredictionMatching from [GitHub](https://github.com/) with:
+You can install the development version of domainleveler from [GitHub](https://github.com/) with:
 
 ``` r
 # install.packages("pak")
-pak::pak("JanLinnenbrink/PredictionMatching")
+pak::pak("JanLinnenbrink/domainleveler")
 ```
 
 ## Example
@@ -41,7 +41,7 @@ We use an example where the sampling effort is biased along a predictor included
 
 ```{r example}
 #| message: false
-library(PredictionMatching)
+library(domainleveler)
 library(terra)
 library(sf)
 library(caret)
@@ -55,7 +55,7 @@ calc_rmse <- function(pred, obs) {
 raster_stack <- terra::rast(system.file(
   "extdata",
   "rasters_example.tif",
-  package = "PredictionMatching"
+  package = "domainleveler"
 ))
 data(train_data)
 

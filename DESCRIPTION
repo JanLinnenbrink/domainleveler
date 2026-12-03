@@ -1,4 +1,4 @@
-Package: PredictionMatching
+Package: domainleveler
 Title: Prediction-domain Adaptive Weighting for Cross-Validation Evaluation
 Version: 0.0.1
 Authors@R: 
@@ -9,8 +9,8 @@ Description: Implements prediction-domain adaptive weighting via raking to reduc
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-URL: https://github.com/JanLinnenbrink/PredictionMatching
-BugReports: https://github.com/JanLinnenbrink/PredictionMatching/issues
+URL: https://github.com/JanLinnenbrink/domainleveler
+BugReports: https://github.com/JanLinnenbrink/domainleveler/issues
 Suggests: 
     simsam,
     testthat (>= 3.0.0)
