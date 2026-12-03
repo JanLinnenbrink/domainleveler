@@ -1,14 +1,14 @@
 
 <!-- README.md is generated from README.Rmd. Please edit that file -->
 
-# PredictionMatching
+# domainleveler
 
 <!-- badges: start -->
 
 <!-- badges: end -->
 
-**PredictionMatching** reweights cross-validation errors using raking so
-that evaluation better reflects the predictor conditions in a prediction
+**domainleveler** reweights cross-validation errors using raking so that
+evaluation better reflects the predictor conditions in a prediction
 domain. This is done based on the cross-validation predictions supplied
 by the user.
 
@@ -17,12 +17,12 @@ by the user.
 
 ## Installation
 
-You can install the development version of PredictionMatching from
+You can install the development version of domainleveler from
 [GitHub](https://github.com/) with:
 
 ``` r
 # install.packages("pak")
-pak::pak("JanLinnenbrink/PredictionMatching")
+pak::pak("JanLinnenbrink/domainleveler")
 ```
 
 ## Example
@@ -34,7 +34,7 @@ included in the model (e.g., towards low elevation) to demonstrate the
 weighting functions implemented in this package:
 
 ``` r
-library(PredictionMatching)
+library(domainleveler)
 library(terra)
 library(sf)
 library(caret)
@@ -48,7 +48,7 @@ calc_rmse <- function(pred, obs) {
 raster_stack <- terra::rast(system.file(
   "extdata",
   "rasters_example.tif",
-  package = "PredictionMatching"
+  package = "domainleveler"
 ))
 data(train_data)
 
@@ -74,6 +74,7 @@ knndm_folds <- CAST::knndm(
   k = 5
 )
 #> 1000 prediction points are sampled from the modeldomain
+#> Calculating euclidean distances in geographic space (projected coordinates).
 
 # Train a random forest model
 ctrl_knndm <- trainControl(
@@ -144,6 +145,7 @@ w <- tw_calculate_weights(
   tpoints = st_drop_geometry(train_data)[, predictor_names],
   modeldomain = predictor_stack
 )
+#> Warning: [as.polygons] only the first layer is polygonized when 'dissolve=TRUE'
 #> 1000 prediction points are sampled from the modeldomain
 #> predictor values are extracted for prediction points
 
