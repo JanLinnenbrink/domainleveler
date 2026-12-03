@@ -62,6 +62,10 @@ tw_calculate_weights <- function(
     stop("shrink_lambda must be in the range 0,1")
   }
 
+  if (is.null(predpoints) && is.null(modeldomain)) {
+    stop("either modeldomain or predpoints must be supplied")
+  }
+
   # Sample prediction points if not supplied
   if (is.null(predpoints) & !is.null(modeldomain)) {
     predpoints <- .generate_predpoints(
