@@ -1,185 +1,3 @@
-#' Prediction-domain adaptive weighting based on raking
-#'
-#' @param tpoints data.frame or sf object containing the predictor values at the training points.
-#' @param modeldomain SpatRaster containing the predictors. Not needed when predpoints are supplied.
-#' @param predpoints data.frame or sf object containing the predictor values at the prediction points.
-#' Only needed if no modeldomain is supplied.
-#' @param samplesize numeric. How many points in the modeldomain should be sampled as prediction points?
-#' Only required if modeldomain is used instead of predpoints.
-#' @param sampling character. How to draw prediction points from the modeldomain? See `sf::st_sample`.
-#' Only required if modeldomain is used instead of predpoints.
-#' @param balance_by Numeric step size for quantile binning.
-#' @param shrink_lambda Shrinkage parameter applied after calibration raking.
-#'
-#' @return A list with elements:
-#'   \describe{
-#'     \item{weights}{Named list of weight object for TWCV.}
-#'     \item{ids}{Vector of ids for the training points, useful for aligning weights with pointwise errors in weighted_error_stats.}
-#'     \item{unsupported_flag}{1 if some quintiles are not supported by the training data. 0 otherwise.}
-#'     \item{unsupported_vars}{Vector containing the names of variables with quintiles not supported by the training data.}
-#'     \item{ess}{effective sample size.}
-#'     \item{ess_ratio}{Ratio of the effective sample size. Ranges from 0 (weights are highly concentrated) to 1.}
-#'     \item{training_bal}{data.frame containing the discretized predictors for the training data.}
-#'     \item{prediction_margins}{data.frame containing the frequency of the discretized predictors for the prediction data}
-#'   }
-#'
-#' @examples
-#' \dontrun{
-#' library(sf)
-#' library(terra)
-#' library(ggplot2)
-#' library(CAST)
-#'
-#' data(splotdata)
-#' splotdata <- splotdata[splotdata$Country == "Chile",]
-#'
-#' predictors <- c("bio_1", "bio_4", "bio_5", "bio_6",
-#'                "bio_8", "bio_9", "bio_12", "bio_13",
-#'                "bio_14", "bio_15", "elev")
-#'
-#' trainDat <- sf::st_drop_geometry(splotdata)
-#' predictors_sp <- terra::rast(system.file("extdata", "predictors_chile.tif",package="CAST"))
-#' terra::plot(predictors_sp[["bio_1"]])
-#' terra::plot(vect(splotdata), add = T)
-#'
-#' w <- tw_calculate_weights(tpoints = trainDat[,predictors], modeldomain = predictors_sp)
-#' plot(w)
-#' }
-#'
-#' @export
-#'
-tw_calculate_weights <- function(
-  tpoints,
-  modeldomain = NULL,
-  predpoints = NULL,
-  samplesize = 1000,
-  sampling = "regular",
-  balance_by = 0.2,
-  shrink_lambda = 0.2
-) {
-  # Checks
-  if (shrink_lambda < 0 || shrink_lambda > 1) {
-    stop("shrink_lambda must be in the range 0,1")
-  }
-
-  if (is.null(predpoints) && is.null(modeldomain)) {
-    stop("either modeldomain or predpoints must be supplied")
-  }
-
-  # Sample prediction points if not supplied
-  if (is.null(predpoints) & !is.null(modeldomain)) {
-    predpoints <- .generate_predpoints(
-      modeldomain = modeldomain,
-      samplesize = samplesize,
-      sampling = sampling
-    )
-  }
-
-  # Standardize the inputs (prediction points and training points data frames)
-  if (any(class(tpoints) %in% c("sf", "sfc"))) {
-    train_dat <- sf::st_drop_geometry(tpoints)
-  } else {
-    train_dat <- tpoints
-  }
-
-  if (any(class(predpoints) %in% c("sf", "sfc"))) {
-    pred_dat <- sf::st_drop_geometry(predpoints)
-  } else {
-    pred_dat <- predpoints
-  }
-
-  balancing_vars <- names(pred_dat)
-
-  train_dat$id <- seq_len(nrow(train_dat))
-  pred_dat$id <- seq_len(nrow(pred_dat))
-
-  # Check if the names of the training and prediction data match
-  if (!setequal(names(train_dat), names(pred_dat))) {
-    stop(
-      "tpoints and predpoints (or the modeldomain) need to contain the predictor data and have the same column names."
-    )
-  }
-
-  # Construct balanced representations of sample and grid task descriptors for weighting
-  train_dat_bal <- .prepare_for_balancing(
-    df = train_dat,
-    vars = balancing_vars,
-    ref_df = pred_dat,
-    by = balance_by
-  )
-
-  pred_dat_bal <- .prepare_for_balancing(
-    df = pred_dat,
-    vars = balancing_vars,
-    ref_df = pred_dat,
-    by = balance_by
-  )
-
-  # Extracts the discretized variables from the training points
-  train_dat_bal_df <- as.data.frame(
-    lapply(balancing_vars, function(v) train_dat_bal[[paste0(v, "_cat")]])
-  )
-  names(train_dat_bal_df) <- balancing_vars
-
-  # Calculates proportion of predpoints in each quantile of each predictor used for weighting
-  prediction_margins <- .compute_prediction_margins(
-    pred_task_bal = pred_dat_bal,
-    balancing_vars = balancing_vars
-  )
-
-  # Applies iterative proportional fitting ("raking")
-  tw <- .rake_weights(
-    balance_df = train_dat_bal_df,
-    prediction_margins = prediction_margins
-  )
-
-  # Normalize weights by their mean
-  tw$weights_raw <- tw$weights / mean(tw$weights)
-
-  # Shrink the normalized weights towards 1 to mitigate extreme values
-  tw$weights <- (1 - shrink_lambda) * tw$weights_raw + shrink_lambda
-
-  # Check for any unsupported quintiles and issue a warning
-  support_check <- .check_balance_support(train_dat_bal_df, prediction_margins)
-  if (any(support_check$unsupported)) {
-    unsupported_vars <- unique(support_check[
-      support_check$unsupported == TRUE,
-      "var"
-    ])
-    unsupported_flag <- 1
-    warning(paste0(
-      "The predictor(s) ",
-      paste0(unsupported_vars, collapse = ","),
-      " have quintiles that are not supported by the training data.
-				Raking is likely to fail in this context, and limiting the prediction area to avoid extrapolation is recommended."
-    ))
-  } else {
-    unsupported_vars <- NA
-    unsupported_flag <- 0
-  }
-
-  # Compute the effective sample size
-  ess <- sum(tw$weights)^2 / sum(tw$weights^2)
-  # A low ESS ratio means that a low fraction of training points receive large amounts of weight
-  # This is a sign that the coverage of the joint distribution of the predictors is poor and raking is unreliable
-  # ranges from 0 (concentrated) to 1 (uniform)
-  ess_ratio <- ess / length(tw$weights)
-
-  res <- list(
-    weights = tw,
-    ids = train_dat$id,
-    unsupported_flag = unsupported_flag,
-    unsupported_vars = unsupported_vars,
-    ess = ess,
-    ess_ratio = ess_ratio,
-    training_bal = train_dat_bal_df,
-    prediction_margins = prediction_margins
-  )
-  class(res) <- "twcv"
-  return(res)
-}
-
-
 #' Samples prediction points if not supplied
 #'
 #' @param modeldomain SpatRaster object containing the predictor stack.
@@ -267,7 +85,7 @@ tw_calculate_weights <- function(
 
     # numeric variables
     if (is.numeric(x_ref) && length(unique(stats::na.omit(x_ref))) > 2) {
-      probs <- seq(0, 1, by = by)
+      probs <- unique(c(seq(0, 1, by = by), 1))
       qtiles <- stats::quantile(
         x_ref,
         probs = probs,
@@ -330,21 +148,15 @@ tw_calculate_weights <- function(
 #' @return Named list of empirical target margins.
 #' @noRd
 .compute_prediction_margins <- function(pred_task_bal, balancing_vars) {
-  out <- vector("list", length(balancing_vars))
-  names(out) <- balancing_vars
-
-  for (v in balancing_vars) {
+  out <- lapply(balancing_vars, function(v) {
     vn <- paste0(v, "_cat")
     if (!(vn %in% names(pred_task_bal))) {
       stop("Missing column in pred_task_bal: ", vn, call. = FALSE)
     }
-    pred_task_bal[[vn]] <- as.integer(pred_task_bal[[vn]])
-    levels <- sort(unique(pred_task_bal[[vn]]))
-
-    freq_table <- table(factor(pred_task_bal[[vn]], levels = levels))
-    out[[v]] <- as.numeric(freq_table) / sum(freq_table)
-  }
-
+    tab <- table(pred_task_bal[[vn]])
+    as.numeric(tab) / sum(tab)
+  })
+  names(out) <- balancing_vars
   out
 }
 
@@ -392,25 +204,26 @@ tw_calculate_weights <- function(
       levs <- seq_along(prediction_margins[[m]])
       target_prop <- prediction_margins[[m]]
 
+      # only observations with a (non-missing) bin take part in this margin
+      in_bin <- !is.na(x)
+
       # calculate the number of training points currently in each quantile
       # uses the weights from the previous balancing variable
       # -> already weighted, but likely not ideally for this variable
-      current_totals <- tapply(w, factor(x, levels = levs), sum)
+      current_totals <- tapply(w[in_bin], factor(x[in_bin], levels = levs), sum)
       current_totals[is.na(current_totals)] <- 0
+      ok <- current_totals > 0
 
       # calculate the desired number of training points in each quantile that matches the target margins:
       # Number of training points * target proportion vector
-      target_totals <- sum(w) * target_prop
-
-      adj <- rep(1, length(levs))
-      ok <- current_totals > 0
+      target_totals <- sum(w[in_bin]) * target_prop / sum(target_prop[ok])
 
       # calculates the weight needed to adjust the training point distribution to the target margins
       # (weights > 1 are used to up-weigh underrepresented classes, weights < 1 to down-weight over-represented ones)
+      adj <- rep(NA_real_, length(levs))
       adj[ok] <- target_totals[ok] / current_totals[ok]
-      adj[!ok] <- NA_real_
 
-      valid <- !is.na(adj[x])
+      valid <- in_bin & !is.na(adj[x])
       w[valid] <- w[valid] * adj[x[valid]]
     }
 
@@ -464,5 +277,5 @@ tw_calculate_weights <- function(
     )
   })
 
-  dplyr::bind_rows(out)
+  do.call(rbind, out)
 }
