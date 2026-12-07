@@ -25,27 +25,27 @@ test_that("tw_calculate_weights recognizes erroneous input", {
   # neither predpoints nor modeldomain supplied
   expect_error(
     tw_calculate_weights(tpoints),
-    "either modeldomain or predpoints must be supplied"
+    "must be supplied"
   )
 
   # shrink_lambda inappropriate
   expect_error(
     tw_calculate_weights(tpoints, predpoints = predpoints, shrink_lambda = 3),
-    "shrink_lambda must be in the range 0,1"
+    "shrink_lambda"
   )
 
-  # different predictors in predpoints and tpoints
+  # predictor in predpoints that is missing in the evaluation data
   predpoints$y <- 1:nrow(predpoints)
   expect_error(
     tw_calculate_weights(tpoints, predpoints = predpoints),
-    "tpoints and predpoints (or the modeldomain) need to contain the predictor data and have the same column names.",
+    "missing in `evaluation_data`",
     fixed = TRUE
   )
 
-  # Modeldomain is not a raster
+  # modeldomain is not a raster
   expect_error(
     tw_calculate_weights(tpoints, modeldomain = data.frame(x = 1)),
-    "modeldomain must be a 'SpatRaster' object."
+    "SpatRaster"
   )
 })
 
@@ -72,29 +72,34 @@ test_that("tw_calculate_weights works with data.frame inputs and categorical fea
     res,
     c(
       "weights",
-      "ids",
-      "unsupported_flag",
+      "predictors",
+      "id_col",
       "unsupported_vars",
+      "support",
       "ess",
       "ess_ratio",
+      "raking",
       "training_bal",
-      "prediction_margins"
+      "prediction_margins",
+      "settings"
     )
   )
 
   # weights component
-  expect_true(is.list(res$weights))
-  expect_named(
-    res$weights,
-    c("weights", "converged", "iterations", "weights_raw")
-  )
-  expect_length(res$weights$weights, nrow(tpoints))
-  expect_equal(sum(res$weights$weights), nrow(tpoints), tolerance = 1e-6)
-  expect_true(is.logical(res$weights$converged))
-  expect_true(is.numeric(res$weights$iterations))
+  expect_s3_class(res$weights, "data.frame")
+  expect_named(res$weights, c("id", "weight", "weight_raw"))
+  expect_equal(nrow(res$weights), nrow(tpoints))
+  expect_equal(sum(res$weights$weight), nrow(tpoints), tolerance = 1e-6)
+  expect_equal(mean(res$weights$weight_raw), 1, tolerance = 1e-6)
+
+  # raking diagnostics
+  expect_true(is.logical(res$raking$converged))
+  expect_true(is.numeric(res$raking$iterations))
 
   # ids and other outputs
-  expect_equal(res$ids, seq_len(nrow(tpoints)))
+  expect_equal(res$weights$id, seq_len(nrow(tpoints)))
+  expect_null(res$id_col)
+  expect_equal(res$predictors, c("x", "y", "fct"))
   expect_true(res$ess_ratio >= 0 && res$ess_ratio <= 1)
   expect_equal(nrow(res$training_bal), nrow(tpoints))
   expect_named(res$prediction_margins, c("x", "y", "fct"))
@@ -103,7 +108,7 @@ test_that("tw_calculate_weights works with data.frame inputs and categorical fea
   })))
 
   # resulting weights
-  expect_equal(round(res$weights$weights[1], 2), 0.97)
+  expect_equal(round(res$weights$weight[1], 2), 0.97)
 })
 
 test_that("tw_calculate_weights works with sf inputs", {
@@ -132,8 +137,8 @@ test_that("tw_calculate_weights works with sf inputs", {
     predpoints = predpoints
   ))
   expect_s3_class(res, "twcv")
-  expect_length(res$weights$weights, nrow(tpoints))
-  expect_equal(round(res$weights$weights[1], 2), 0.53)
+  expect_equal(nrow(res$weights), nrow(tpoints))
+  expect_equal(round(res$weights$weight[1], 2), 0.53)
 })
 
 test_that("tw_calculate_weights works with modeldomain and samples prediction points", {
@@ -178,20 +183,166 @@ test_that("tw_calculate_weights works with modeldomain and samples prediction po
   )
 
   expect_s3_class(res, "twcv")
-  expect_length(res$weights$weights, nrow(tpoints))
-  expect_equal(round(res$weights$weights[1], 2), 2.6)
+  expect_equal(nrow(res$weights), nrow(tpoints))
+  expect_equal(round(res$weights$weight[1], 2), 2.6)
 })
 
-test_that("tw_calculate_weights warns about unsupported quintiles", {
+test_that("tw_calculate_weights warns about unsupported bins", {
   set.seed(100)
   tpoints <- data.frame(x = runif(20, 0, 10))
   predpoints <- data.frame(x = runif(20, 100, 200))
 
   expect_warning(
     res <- tw_calculate_weights(tpoints, predpoints = predpoints),
-    "quintiles that are not supported"
+    "not supported|without any evaluation observations"
   )
 
-  expect_equal(res$unsupported_flag, 1)
   expect_equal(res$unsupported_vars, "x")
+  expect_true(any(res$support$unsupported))
+})
+
+test_that("unsupported_vars is empty when all bins are supported", {
+  set.seed(100)
+  tpoints <- data.frame(x = runif(100, 0, 10))
+  predpoints <- data.frame(x = runif(100, 0, 10))
+
+  res <- tw_calculate_weights(tpoints, predpoints = predpoints)
+  expect_length(res$unsupported_vars, 0)
+})
+
+test_that("id can be a column name or a vector", {
+  set.seed(100)
+  tpoints <- data.frame(
+    site = paste0("s", 1:20),
+    x = runif(20, 0, 10),
+    y = runif(20, 0, 10)
+  )
+  predpoints <- data.frame(x = runif(50, 0, 10), y = runif(50, 0, 10))
+
+  # column name: IDs are taken from the column, which is not used as predictor
+  res <- suppressWarnings(
+    tw_calculate_weights(tpoints, predpoints = predpoints, id = "site")
+  )
+  expect_equal(res$weights$id, tpoints$site)
+  expect_equal(res$id_col, "site")
+  expect_false("site" %in% res$predictors)
+
+  # vector of IDs
+  ids <- rev(tpoints$site)
+  res2 <- suppressWarnings(suppressMessages(
+    tw_calculate_weights(tpoints, predpoints = predpoints, id = ids)
+  ))
+  expect_equal(res2$weights$id, ids)
+
+  # IDs do not change the weights
+  expect_equal(res$weights$weight, res2$weights$weight)
+})
+
+test_that("invalid ids are rejected", {
+  set.seed(100)
+  tpoints <- data.frame(x = runif(20, 0, 10))
+  predpoints <- data.frame(x = runif(50, 0, 10))
+
+  expect_error(
+    tw_calculate_weights(tpoints, predpoints = predpoints, id = rep(1, 20)),
+    "unique"
+  )
+  expect_error(
+    tw_calculate_weights(tpoints, predpoints = predpoints, id = c(NA, 2:20)),
+    "missing"
+  )
+  expect_error(
+    tw_calculate_weights(tpoints, predpoints = predpoints, id = "nope"),
+    "not found"
+  )
+  expect_error(
+    tw_calculate_weights(tpoints, predpoints = predpoints, id = 1:3),
+    "one value per row"
+  )
+})
+
+test_that("extra columns are ignored and predictors can be selected", {
+  set.seed(100)
+  tpoints <- data.frame(
+    x = runif(20, 0, 10),
+    y = runif(20, 0, 10),
+    outcome = rnorm(20)
+  )
+  predpoints <- data.frame(x = runif(50, 0, 10), y = runif(50, 0, 10))
+
+  # extra column in the evaluation data -> message, not an error
+  expect_message(
+    res <- suppressWarnings(tw_calculate_weights(
+      tpoints,
+      predpoints = predpoints
+    )),
+    "not used for balancing"
+  )
+  expect_equal(res$predictors, c("x", "y"))
+
+  # only balance a subset of the predictors
+  res_x <- suppressWarnings(suppressMessages(
+    tw_calculate_weights(tpoints, predpoints = predpoints, predictors = "x")
+  ))
+  expect_equal(res_x$predictors, "x")
+  expect_named(res_x$prediction_margins, "x")
+
+  # predictor that does not exist
+  expect_error(
+    suppressMessages(
+      tw_calculate_weights(tpoints, predpoints = predpoints, predictors = "z")
+    ),
+    "missing"
+  )
+})
+test_that("shrink_lambda = 1 gives equal weights", {
+  set.seed(100)
+  # biased towards low x, but all bins supported
+  tpoints <- data.frame(x = c(runif(40, 0, 5), runif(20, 5, 10)))
+  predpoints <- data.frame(x = runif(200, 0, 10))
+
+  res <- tw_calculate_weights(
+    tpoints,
+    predpoints = predpoints,
+    shrink_lambda = 1
+  )
+  expect_true(all(abs(res$weights$weight - 1) < 1e-12))
+})
+
+test_that("without shrinkage, weighted margins match the prediction margins", {
+  set.seed(100)
+  # biased towards low x and class "a", but all bins supported
+  tpoints <- data.frame(
+    x = c(runif(150, 0, 5), runif(50, 5, 10)),
+    fct = factor(sample(
+      c("a", "b", "c"),
+      200,
+      replace = TRUE,
+      prob = c(.6, .3, .1)
+    ))
+  )
+  predpoints <- data.frame(
+    x = runif(500, 0, 10),
+    fct = factor(sample(c("a", "b", "c"), 500, replace = TRUE))
+  )
+
+  res <- expect_no_warning(
+    tw_calculate_weights(tpoints, predpoints = predpoints, shrink_lambda = 0)
+  )
+  expect_length(res$unsupported_vars, 0)
+
+  cal <- domainleveler:::.calibration_table(
+    res$training_bal,
+    res$prediction_margins,
+    res$weights$weight
+  )
+  expect_lt(max(abs(cal$target - cal$weighted)), 1e-3)
+})
+
+test_that("prediction margins keep empty bins", {
+  df <- data.frame(
+    v_cat = factor(c("v_Q1", "v_Q3"), levels = c("v_Q1", "v_Q2", "v_Q3"))
+  )
+  m <- domainleveler:::.compute_prediction_margins(df, "v")
+  expect_equal(m$v, c(0.5, 0, 0.5))
 })

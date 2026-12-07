@@ -15,13 +15,13 @@ Suggests:
     simsam,
     testthat (>= 3.0.0)
 Config/testthat/edition: 3
-Imports: 
-    dplyr,
+Imports:
     ggplot2,
     rlang,
     sf,
+    stats,
     terra
 Depends: 
-    R (>= 3.5)
+    R (>= 4.1.0)
 LazyData: true
 Config/roxygen2/version: 8.1.0
