@@ -124,43 +124,48 @@ does not necessarily correct the sampling bias along elevation. To
 correct for this, we can use raking to obtain weights that correct for
 the sampling bias along elevation.
 
-The workflow has three steps:
+The workflow has two steps:
 
-1.  calculate weights with `tw_calculate_weights()`,
-2.  create pointwise errors with `tw_pointwise_error()`, and
-3.  calculate weighted metrics with `tw_weighted_error_stats()`.
+1.  calculate weights with `tw_calculate_weights()`
+2.  calculate weighted metrics with `tw_weighted_error_stats()`.
 
 First, weights are calculated from the predictor values of the
 evaluation points in `train_data`. Each weight corresponds to a row in
 that data. After obtaining weights via `tw_calculate_weights()`, we
-compute pointwise cross-validation errors with `tw_pointwise_error()`.
-In caret’s cross-validation results, `rowIndex` identifies the original
-data row for each prediction, allowing its error to be matched to the
-weight calculated from that row’s predictors. Finally,
-`tw_weighted_error_stats()` computes the weighted RMSE.
+match CV errors to their corresponding weight point using caret’s
+`rowIndex` and compute the weighted RMSE with `tw_weighted_metrics()`.
 
 ``` r
 # Calculate weights from raking
-w <- tw_calculate_weights(
-  tpoints = st_drop_geometry(train_data)[, predictor_names],
-  modeldomain = predictor_stack
-)
+# Step 1: weights
+w <- tw_calculate_weights(train_data, modeldomain = predictor_stack)
 #> Warning: [as.polygons] only the first layer is polygonized when 'dissolve=TRUE'
 #> 1000 prediction points are sampled from the modeldomain
 #> predictor values are extracted for prediction points
+#> Columns not used for balancing: outcome
+#> Warning: Raking did not converge after 500 iterations. Weights may not fully
+#> match the prediction-domain margins.
+w
+#> <twcv> prediction-domain weights
+#>   Observations : 100
+#>   Predictors   : temp, ph, slope, elev
+#>   ESS          : 14.5 (ratio 0.15)
+#>   Weight range : 0.20 - 16.22
+#>   Raking did NOT converge
 
-# Standardize the pointwise errors obtained by kNNDM CV and add an ID column
-pe <- tw_pointwise_error(
-  obs = rf_knndm$pred$obs,
-  pred = rf_knndm$pred$pred,
-  id = rf_knndm$pred$rowIndex
+# Step 2: weighted metrics
+m <- tw_weighted_metrics(
+  w,
+  predictions = rf_knndm$pred,
+  id = "rowIndex",
+  observed = "obs",
+  predicted = "pred",
+  metrics = c("rmse", "mae")
 )
-
-# Weigh the pointwise errors using the weights obtained from raking
-weighted_rmse <- tw_weighted_error_stats(w, pe)[["rmse"]]
+weighted_rmse <- m[["rmse"]]
 
 cowplot::plot_grid(
-  plotlist = plot(w, pointwise_error = pe),
+  plotlist = plot(w, predictions = rf_knndm$pred, id = "rowIndex"),
   nrow = 1,
   align = "v",
   labels = c("A", "B")
