@@ -1,6 +1,6 @@
-# domainleveler (development version)
+# domainleveler 0.1
 
-* Development version.
+* Initial version.
 * `tw_calculate_weights()` calculates raking weights for evaluation data
   from a predictor raster or prediction points. Observation IDs can be
   supplied via `id`; predictors can be selected via `predictors`.
