@@ -152,16 +152,20 @@ tw_calculate_weights <- function(
     stop("Fewer than 2 complete prediction points available.", call. = FALSE)
   }
 
-  n_na_eval <- sum(!stats::complete.cases(eval_dat))
-  if (n_na_eval > 0) {
-    warning(
-      sprintf(
-        paste(
-          "%d evaluation observation(s) have missing predictor values.",
-          "They are not adjusted for the affected predictors."
-        ),
-        n_na_eval
-      ),
+  # Missing predictor values in the evaluation data
+  incomplete_eval <- !stats::complete.cases(eval_dat)
+  if (any(incomplete_eval)) {
+    na_vars <- names(eval_dat)[vapply(eval_dat, anyNA, logical(1))]
+    stop(
+      sum(incomplete_eval),
+      " evaluation observation(s) have missing values in predictor(s) ",
+      paste(na_vars, collapse = ", "),
+      " (IDs: ",
+      .format_values(ids[incomplete_eval]),
+      "). ",
+      "Remove or impute these observations before calculating the weights. ",
+      "When removing rows, pass the original IDs via `id` so they still match ",
+      "the predictions.",
       call. = FALSE
     )
   }
@@ -193,7 +197,7 @@ tw_calculate_weights <- function(
     balancing_vars = predictors
   )
 
-  # Applies iterative proportional fitting ("raking")
+  # Applies iterative proportional fitting (raking)
   tw <- .rake_weights(
     balance_df = eval_bal_df,
     prediction_margins = prediction_margins
@@ -218,7 +222,7 @@ tw_calculate_weights <- function(
   # Shrink the normalized weights towards 1 to mitigate extreme values
   w <- (1 - shrink_lambda) * w_raw + shrink_lambda
 
-  # Check for any unsupported quintiles and issue a warning
+  # Check for any unsupported bins and issue a warning
   support <- .check_balance_support(eval_bal_df, prediction_margins)
   unsupported_vars <- unique(support$var[support$unsupported])
   if (length(unsupported_vars)) {

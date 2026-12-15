@@ -18,7 +18,6 @@ plot.twcv <- function(
   id = "rowIndex",
   observed = "obs",
   predicted = "pred",
-  allow_partial = FALSE,
   ...
 ) {
   # plot margin calibration
@@ -58,8 +57,7 @@ plot.twcv <- function(
     predictions = predictions,
     id = id,
     observed = observed,
-    predicted = predicted,
-    allow_partial = allow_partial
+    predicted = predicted
   )
   type <- .outcome_type(dat$obs, dat$pred)
   dat$loss <- abs(.pointwise_error(dat$obs, dat$pred, type))

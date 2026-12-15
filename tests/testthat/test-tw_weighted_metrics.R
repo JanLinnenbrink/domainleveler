@@ -116,27 +116,15 @@ test_that("ID problems are caught", {
   expect_error(tw_weighted_metrics(w, bad), "no matching weight")
 })
 
-test_that("partial coverage requires allow_partial", {
+test_that("weighting fails when mismatch between weights and predictions", {
   d <- make_example()
   w <- example_weights(d)
   partial <- d$preds[-(1:10), ]
 
-  expect_error(tw_weighted_metrics(w, partial), "allow_partial")
-  expect_warning(
-    m <- tw_weighted_metrics(w, partial, allow_partial = TRUE),
-    "cover 190 of 200"
+  expect_error(
+    tw_weighted_metrics(w, partial),
+    "Predictions cover 190 of 200 weighted observations."
   )
-  expect_named(m, c("rmse", "mae", "bias"))
-})
-
-test_that("rows with missing observed or predicted values are dropped", {
-  d <- make_example()
-  w <- example_weights(d)
-  bad <- d$preds
-  bad$pred[1:3] <- NA
-
-  expect_warning(m <- tw_weighted_metrics(w, bad), "3 row\\(s\\)")
-  expect_true(all(is.finite(m)))
 })
 
 test_that("metrics can be computed per repetition", {

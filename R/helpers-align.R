@@ -1,25 +1,16 @@
 #' Match prediction results to weights by ID
 #'
-#' Checks the requested columns, the IDs (missing, duplicated, unmatched) and
-#' coverage of the weighted observations, and returns a data frame with one row
-#' per matched observation.
+#' Checks the requested columns and the IDs, and ensures that the predictions
+#' cover exactly the weighted observations. Returns a data frame with one row
+#' per observation.
 #'
 #' @param weights A `twcv` object.
 #' @param predictions data.frame with prediction results.
 #' @param id,observed,predicted Column names in `predictions`.
-#' @param allow_partial Logical. Allow predictions that do not cover all
-#'   weighted observations?
 #'
 #' @return data.frame with columns id, obs, pred, weight.
 #' @noRd
-.align_predictions <- function(
-  weights,
-  predictions,
-  id,
-  observed,
-  predicted,
-  allow_partial = FALSE
-) {
+.align_predictions <- function(weights, predictions, id, observed, predicted) {
   predictions <- .as_plain_df(predictions, "predictions")
 
   # Check that the columns exist
@@ -62,7 +53,7 @@
   w_df <- weights$weights
   idx <- match(pred_ids, w_df$id)
 
-  # Prediction IDs without a weight -> likely weights computed on different data
+  # Prediction IDs without a weight
   if (anyNA(idx)) {
     stop(
       sum(is.na(idx)),
@@ -73,25 +64,6 @@
     )
   }
 
-  # Weights without predictions -> partial coverage
-  if (length(idx) < nrow(w_df)) {
-    covered <- sum(w_df$weight[idx]) / sum(w_df$weight)
-    msg <- sprintf(
-      paste(
-        "Predictions cover %d of %d weighted observations (%.1f%% of total weight).",
-        "The weights were calibrated on all observations, so the matched subset",
-        "is only approximately balanced."
-      ),
-      length(idx),
-      nrow(w_df),
-      100 * covered
-    )
-    if (!allow_partial) {
-      stop(msg, " Set allow_partial = TRUE to proceed anyway.")
-    }
-    warning(msg)
-  }
-
   res <- data.frame(
     id = pred_ids,
     obs = predictions[[observed]],
@@ -100,17 +72,30 @@
     stringsAsFactors = FALSE
   )
 
-  # Drop rows with missing observed or predicted values
-  valid <- !is.na(res$obs) & !is.na(res$pred) & is.finite(res$weight)
-  if (sum(valid) == 0) {
-    stop("No valid observations left after matching predictions to weights.")
-  }
-  if (!all(valid)) {
-    warning(
-      sum(!valid),
-      " row(s) with missing observed or predicted values are dropped."
+  # Rows with missing observed or predicted values cannot be evaluated
+  complete <- !is.na(res$obs) & !is.na(res$pred)
+  n_incomplete <- sum(!complete)
+  res <- res[complete, , drop = FALSE]
+
+  # Predictions must cover all weighted observations
+  if (nrow(res) < nrow(w_df)) {
+    stop(
+      sprintf(
+        "Predictions cover %d of %d weighted observations",
+        nrow(res),
+        nrow(w_df)
+      ),
+      if (n_incomplete > 0) {
+        sprintf(
+          " (%d row(s) with missing observed or predicted values)",
+          n_incomplete
+        )
+      },
+      ". The weights are calibrated on all observations, so they are not valid ",
+      "for a subset. Calculate the weights only for the evaluated observations, ",
+      "using the same IDs as in `predictions` (see `id` in tw_calculate_weights())."
     )
   }
 
-  res[valid, , drop = FALSE]
+  res
 }

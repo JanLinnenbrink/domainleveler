@@ -2,7 +2,7 @@
 #'
 #' @param modeldomain SpatRaster object containing the predictor stack.
 #'
-#' @return Named list of empirical target margins.
+#' @return data.frame with the predictor values at the sampled prediction points.
 #' @noRd
 .generate_predpoints <- function(modeldomain, samplesize, sampling) {
   # Check modeldomain is indeed a sf/SpatRaster
@@ -44,7 +44,6 @@
   ))
   sf::st_crs(predpoints) <- sf::st_crs(modeldomain)
 
-  message("predictor values are extracted for prediction points")
   predpoints <- terra::extract(
     predictor_stack,
     terra::vect(predpoints),
@@ -94,18 +93,6 @@
       )
 
       qtiles <- unique(qtiles)
-
-      # degenerate case
-      if (length(qtiles) < 2) {
-        levs <- paste0(v, "_Q1")
-        df_out[[out_name]] <- factor(
-          ifelse(is.na(x), NA, levs),
-          levels = levs,
-          ordered = TRUE
-        )
-        next
-      }
-
       qtiles[1] <- -Inf
       qtiles[length(qtiles)] <- Inf
 
@@ -214,8 +201,7 @@
       current_totals[is.na(current_totals)] <- 0
       ok <- current_totals > 0
 
-      # calculate the desired number of training points in each quantile that matches the target margins:
-      # Number of training points * target proportion vector
+      # calculate the desired number of training points in each quantile that matches the target margins
       target_totals <- sum(w[in_bin]) * target_prop / sum(target_prop[ok])
 
       # calculates the weight needed to adjust the training point distribution to the target margins
@@ -246,14 +232,14 @@
 }
 
 
-#' Checks if all quintiles of the prediction points are supported by the training points.
+#' Checks if all bins of the prediction points are supported by the training points.
 #' Otherwise, raking is prone to errors.
 #'
 #' @param balance_df data frame containing the training margins.
 #' @param prediction_margins data frame containing the prediction point margins.
 #' @param eps Tolerance
 #'
-#' @return data frame containing the predictors, their quintiles and information if they are supported.
+#' @return data frame containing the predictors, their bins and information if they are supported.
 #' @noRd
 .check_balance_support <- function(
   balance_df,

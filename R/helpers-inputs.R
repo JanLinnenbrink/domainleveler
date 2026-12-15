@@ -10,7 +10,7 @@
   as.data.frame(x, stringsAsFactors = FALSE)
 }
 
-#' Format a few values for error messages
+#' Format values for error messages
 #' @noRd
 .format_values <- function(x, n = 5) {
   x <- as.character(x)

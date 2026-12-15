@@ -11,7 +11,6 @@
   id = "rowIndex",
   observed = "obs",
   predicted = "pred",
-  allow_partial = FALSE,
   ...
 )
 }
@@ -25,9 +24,6 @@ errors against the weights. If \code{NULL}, only the calibration plot is returne
 \item{id, observed, predicted}{Names of the columns in \code{predictions}
 containing the observation ID, the observed outcome and the prediction.
 Defaults match caret (\code{"rowIndex"}, \code{"obs"}, \code{"pred"}).}
-
-\item{allow_partial}{Logical. If \code{FALSE} (default), an error is raised when
-the predictions do not cover all weighted observations.}
 
 \item{...}{other arguments.}
 }

@@ -13,8 +13,6 @@
 #'   Built-in regression metrics: `"bias"`, `"mse"`, `"rmse"`, `"mae"`, `"rsq"`.
 #'   Built-in classification metrics: `"accuracy"`, `"error_rate"`,
 #'   `"balanced_accuracy"`, `"kappa"`.
-#' @param allow_partial Logical. If `FALSE` (default), an error is raised when
-#'   the predictions do not cover all weighted observations.
 #'
 #' @return A named numeric vector of weighted error statistics.
 #'
@@ -27,8 +25,7 @@ tw_weighted_metrics <- function(
   id = "rowIndex",
   observed = "obs",
   predicted = "pred",
-  metrics = NULL,
-  allow_partial = FALSE
+  metrics = NULL
 ) {
   if (!inherits(weights, "twcv")) {
     stop(
@@ -43,8 +40,7 @@ tw_weighted_metrics <- function(
     predictions = predictions,
     id = id,
     observed = observed,
-    predicted = predicted,
-    allow_partial = allow_partial
+    predicted = predicted
   )
   # Determine the outcome type and the metric functions
   type <- .outcome_type(dat$obs, dat$pred)

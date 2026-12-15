@@ -141,7 +141,6 @@ match CV errors to their corresponding weight point using caret’s
 w <- tw_calculate_weights(train_data, modeldomain = predictor_stack)
 #> Warning: [as.polygons] only the first layer is polygonized when 'dissolve=TRUE'
 #> 1000 prediction points are sampled from the modeldomain
-#> predictor values are extracted for prediction points
 #> Columns not used for balancing: outcome
 #> Warning: Raking did not converge after 500 iterations. Weights may not fully
 #> match the prediction-domain margins.

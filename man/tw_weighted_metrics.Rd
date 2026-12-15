@@ -10,8 +10,7 @@ tw_weighted_metrics(
   id = "rowIndex",
   observed = "obs",
   predicted = "pred",
-  metrics = NULL,
-  allow_partial = FALSE
+  metrics = NULL
 )
 }
 \arguments{
@@ -31,9 +30,6 @@ and/or functions with signature \verb{function(obs, pred, w)}.
 Built-in regression metrics: \code{"bias"}, \code{"mse"}, \code{"rmse"}, \code{"mae"}, \code{"rsq"}.
 Built-in classification metrics: \code{"accuracy"}, \code{"error_rate"},
 \code{"balanced_accuracy"}, \code{"kappa"}.}
-
-\item{allow_partial}{Logical. If \code{FALSE} (default), an error is raised when
-the predictions do not cover all weighted observations.}
 }
 \value{
 A named numeric vector of weighted error statistics.
