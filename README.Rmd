@@ -120,40 +120,33 @@ As can be seen by comparing the RMSE estimate obtained by kNNDM to the true RMSE
 This happens because kNNDM was applied in geographic space and does not necessarily correct the sampling bias along elevation.
 To correct for this, we can use raking to obtain weights that correct for the sampling bias along elevation.
 
-The workflow has three steps: 
+The workflow has two steps: 
 
-1. calculate weights with `tw_calculate_weights()`, 
-2. create pointwise errors with `tw_pointwise_error()`, and
-3. calculate weighted metrics with `tw_weighted_error_stats()`.
+1. calculate weights with `tw_calculate_weights()`
+2. calculate weighted metrics with `tw_weighted_error_stats()`.
 
-First, weights are calculated from the predictor values
-of the evaluation points in `train_data`. Each weight corresponds to a row in
-that data. 
-After obtaining weights via `tw_calculate_weights()`, we compute pointwise cross-validation errors with `tw_pointwise_error()`.
-In caret's cross-validation results, `rowIndex` identifies the
-original data row for each prediction, allowing its error to be matched to the
-weight calculated from that row's predictors. 
-Finally, `tw_weighted_error_stats()` computes the weighted RMSE.
+First, weights are calculated from the predictor values of the evaluation points in `train_data`. Each weight corresponds to a row in that data. 
+After obtaining weights via `tw_calculate_weights()`, we match CV errors to their corresponding weight point using caret's `rowIndex` and compute the weighted RMSE with `tw_weighted_metrics()`.
 
 ```{r, fig.height=5, fig.width=12}
 # Calculate weights from raking
-w <- tw_calculate_weights(
-  tpoints = st_drop_geometry(train_data)[, predictor_names],
-  modeldomain = predictor_stack
-)
+# Step 1: weights
+w <- tw_calculate_weights(train_data, modeldomain = predictor_stack)
+w
 
-# Standardize the pointwise errors obtained by kNNDM CV and add an ID column
-pe <- tw_pointwise_error(
-  obs = rf_knndm$pred$obs,
-  pred = rf_knndm$pred$pred,
-  id = rf_knndm$pred$rowIndex
+# Step 2: weighted metrics
+m <- tw_weighted_metrics(
+  w,
+  predictions = rf_knndm$pred,
+  id = "rowIndex",
+  observed = "obs",
+  predicted = "pred",
+  metrics = c("rmse", "mae")
 )
-
-# Weigh the pointwise errors using the weights obtained from raking
-weighted_rmse <- tw_weighted_error_stats(w, pe)[["rmse"]]
+weighted_rmse <- m[["rmse"]]
 
 cowplot::plot_grid(
-  plotlist = plot(w, pointwise_error = pe),
+  plotlist = plot(w, predictions = rf_knndm$pred, id = "rowIndex"),
   nrow = 1,
   align = "v",
   labels = c("A", "B")
