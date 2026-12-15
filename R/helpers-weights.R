@@ -1,55 +1,37 @@
-#' Samples prediction points if not supplied
+#' Sample prediction points from the modeldomain
 #'
 #' @param modeldomain SpatRaster object containing the predictor stack.
+#' @param samplesize Number of points to sample.
+#' @param sampling Sampling type, see [sf::st_sample()].
 #'
 #' @return data.frame with the predictor values at the sampled prediction points.
 #' @noRd
 .generate_predpoints <- function(modeldomain, samplesize, sampling) {
-  # Check modeldomain is indeed a sf/SpatRaster
-  if (!any(c("SpatRaster") %in% class(modeldomain))) {
-    stop("modeldomain must be a 'SpatRaster' object.")
-  }
+  # generate a single-layer mask: 1 where all predictors have values, NA elsewhere
+  domain <- terra::ifel(terra::noNA(modeldomain), 1, NA)
 
-  # If modeldomain is a SpatRaster, transform into polygon
-  predictor_stack <- modeldomain
-
-  modeldomain[!is.na(modeldomain)] <- 1
-  modeldomain <- terra::as.polygons(
-    modeldomain,
-    values = FALSE,
-    na.all = TRUE
-  ) |>
+  # Polygon of the prediction domain
+  domain <- terra::as.polygons(domain) |>
     sf::st_as_sf() |>
     sf::st_union()
 
-  # Check modeldomain is indeed a polygon sf
-  if (
-    !any(
-      class(sf::st_geometry(modeldomain)) %in%
-        c("sfc_POLYGON", "sfc_MULTIPOLYGON")
-    )
-  ) {
-    stop("modeldomain must be a sf/sfc polygon object.")
-  }
-
-  # We sample
+  # Sample prediction points
   message(paste0(
     samplesize,
     " prediction points are sampled from the modeldomain"
   ))
   predpoints <- suppressMessages(sf::st_sample(
-    x = modeldomain,
+    x = domain,
     size = samplesize,
     type = sampling
   ))
-  sf::st_crs(predpoints) <- sf::st_crs(modeldomain)
 
-  predpoints <- terra::extract(
-    predictor_stack,
+  # Extract the predictor values
+  terra::extract(
+    modeldomain,
     terra::vect(predpoints),
     ID = FALSE
   )
-  return(predpoints)
 }
 
 
